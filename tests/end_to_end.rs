@@ -288,7 +288,17 @@ fn license_flag_switches_license_without_prompt() {
     )
     .unwrap();
 
-    let out = run(dir.path(), &["--license", "Apache-2.0"]);
+    let out = run(
+        dir.path(),
+        &[
+            "--license",
+            "Apache-2.0",
+            "--author",
+            "wendellmeset",
+            "--year",
+            "2026",
+        ],
+    );
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert!(stdout(&out).contains("Scanned 1, updated 1, skipped 0."));
 
@@ -308,7 +318,10 @@ fn unknown_license_flag_fails_before_writing() {
         "// SPDX-FileCopyrightText: 2026 wendellmeset\n// SPDX-License-Identifier: MIT\n\nfn main() {}\n";
     fs::write(dir.path().join("main.rs"), before).unwrap();
 
-    let out = run(dir.path(), &["--license", "NOPE"]);
+    let out = run(
+        dir.path(),
+        &["--license", "NOPE", "--author", "wendellmeset"],
+    );
     assert!(!out.status.success());
     assert!(stderr(&out).contains("license not found: NOPE"), "stderr: {}", stderr(&out));
     assert_eq!(
@@ -323,14 +336,111 @@ fn unknown_license_flag_fails_before_writing() {
 }
 
 #[test]
-fn new_with_license_still_prompts_for_copyright() {
+fn new_with_license_without_author_is_rejected() {
     let dir = tempdir().unwrap();
     write_state(dir.path());
     fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
 
     let out = run(dir.path(), &["--new", "--license", "MIT"]);
     assert!(!out.status.success());
-    assert!(stderr(&out).contains("stdin is not a terminal"), "stderr: {}", stderr(&out));
+    assert!(
+        stderr(&out).contains("--license requires --author"),
+        "stderr: {}",
+        stderr(&out)
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("main.rs")).unwrap(),
+        "fn main() {}\n"
+    );
+    assert!(!dir.path().join("LICENSE").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".linim")).unwrap(),
+        STATE
+    );
+}
+
+#[test]
+fn non_interactive_new_writes_everything() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+
+    let out = run(
+        dir.path(),
+        &[
+            "--new",
+            "--license",
+            "MIT",
+            "--author",
+            "alice",
+            "--year",
+            "2025",
+        ],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("Scanned 1, updated 1, skipped 0."));
+
+    let rs = fs::read_to_string(dir.path().join("main.rs")).unwrap();
+    assert!(
+        rs.starts_with(
+            "// SPDX-FileCopyrightText: 2025 alice\n// SPDX-License-Identifier: MIT\n"
+        ),
+        "{rs}"
+    );
+
+    let license = fs::read_to_string(dir.path().join("LICENSE")).unwrap();
+    assert!(license.contains("Copyright (c) 2025 alice"), "{license}");
+
+    let state = fs::read_to_string(dir.path().join(".linim")).unwrap();
+    assert!(state.contains("spdx = MIT"), "{state}");
+    assert!(state.contains("holder = alice"), "{state}");
+    assert!(state.contains("year = 2025"), "{state}");
+}
+
+#[test]
+fn non_interactive_year_defaults_to_current_year() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+
+    let out = run(
+        dir.path(),
+        &["--license", "MIT", "--author", "alice"],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+
+    let year = linim::helpers::current_year();
+    let state = fs::read_to_string(dir.path().join(".linim")).unwrap();
+    assert!(state.contains(&format!("year = {year}")), "{state}");
+    let rs = fs::read_to_string(dir.path().join("main.rs")).unwrap();
+    assert!(
+        rs.starts_with(&format!(
+            "// SPDX-FileCopyrightText: {year} alice\n// SPDX-License-Identifier: MIT\n"
+        )),
+        "{rs}"
+    );
+}
+
+#[test]
+fn non_interactive_flags_require_each_other() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+
+    let author_only = run(dir.path(), &["--author", "alice"]);
+    assert!(!author_only.status.success());
+    assert!(
+        stderr(&author_only).contains("--author requires --license"),
+        "stderr: {}",
+        stderr(&author_only)
+    );
+
+    let year_only = run(dir.path(), &["--year", "2025"]);
+    assert!(!year_only.status.success());
+    assert!(
+        stderr(&year_only).contains("--year requires"),
+        "stderr: {}",
+        stderr(&year_only)
+    );
+
     assert_eq!(
         fs::read_to_string(dir.path().join("main.rs")).unwrap(),
         "fn main() {}\n"

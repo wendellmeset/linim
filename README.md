@@ -30,11 +30,29 @@ linim [OPTIONS] [PATH]
 |-----------------|--------------------------------------------------------------------|
 | `--new`         | Reconfigure from scratch, prompt for license and copyright, rewrite `LICENSE`, `.linim`, and every file's header. |
 | `--no-headers`  | Write or update `LICENSE` only. Do not touch source file headers.  |
-| `--license <SPDX>` | Pick the license by SPDX identifier instead of the interactive picker. |
+| `--license <SPDX>` | Pick the license by SPDX identifier instead of the interactive picker. Requires `--author`. |
+| `--author <NAME>` | Copyright holder for non-interactive mode. Requires `--license`.  |
+| `--year <YEAR>` | Copyright year for non-interactive mode. Defaults to the current year. Requires `--author`. |
 | `--check`       | Verify headers without writing. Exit 1 on any missing, wrong, or ambiguous header. |
 | `--verbose`     | Emit one line per updated file to stderr.                          |
 | `-h, --help`    | Print help.                                                        |
 | `-V, --version` | Print version.                                                     |
+
+### Non-interactive mode
+
+Pass `--license` and `--author` together to skip every prompt. Add `--year`
+to pin the year; if omitted it defaults to the current calendar year. Combine
+with `--new` to rewrite `LICENSE`, `.linim`, and all headers from scratch
+without asking anything:
+
+```sh
+linim --new --license MIT --author "Jane Doe" --year 2026
+linim --license Apache-2.0 --author "Jane Doe"   # year = current year
+```
+
+Flags are all-or-nothing: `--license` without `--author`, `--author` without
+`--license`, or `--year` without both are rejected. The run is either fully
+interactive (no flags) or fully non-interactive.
 
 ## How it works
 
@@ -70,7 +88,8 @@ Key properties:
 license, holder, and year, walks the same files as a normal run, and reports
 every file whose header is missing, wrong, or ambiguous. It never writes
 `LICENSE`, `.linim`, or any source file, and exits non-zero on any drift.
-`--license <SPDX>` can override the expected identifier for the check only.
+`--license <SPDX>` can override the expected identifier for the check only;
+`--author` and `--year` are rejected with `--check`.
 
 A `.linim` file is required; run linim once to create it.
 

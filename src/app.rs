@@ -25,10 +25,12 @@ use crate::walker;
 ///
 /// Precedence, from strongest to weakest:
 ///
-/// - `--new`: ignore `.linim` and any `LICENSE`; use `--license` or the
-///   picker, then always prompt for copyright.
-/// - `--license`: honor the explicit SPDX identifier. Reuse the stored
-///   copyright when `.linim` exists, otherwise prompt.
+/// - non-interactive flags (`--license` + `--author`, optional `--year`):
+///   use them as given and never prompt; an omitted year is the current
+///   calendar year. `--new` adds nothing here, since these flags already
+///   bypass `.linim` and any existing `LICENSE`.
+/// - `--new`: ignore `.linim` and any `LICENSE`; use the interactive picker
+///   and always prompt for copyright.
 /// - existing `.linim`: reuse both the stored license and copyright.
 /// - detected `LICENSE`: use its SPDX identifier, then prompt for copyright.
 /// - otherwise: the interactive picker, then prompt for copyright.
@@ -36,18 +38,15 @@ fn resolve(
     args: &Args,
     existing: Option<&State>,
 ) -> Result<(&'static registry::LicenseEntry, copyright::CopyrightInfo)> {
-    if args.new {
-        let entry = match args.license.as_deref() {
-            Some(spdx) => registry::by_spdx(spdx)?,
-            None => picker::pick()?,
-        };
-        let info = copyright::resolve(None)?;
+    if let (Some(spdx), Some(author)) = (args.license.as_deref(), args.author.as_deref()) {
+        let entry = registry::by_spdx(spdx)?;
+        let info = copyright::from_flags(author, args.year);
         return Ok((entry, info));
     }
 
-    if let Some(spdx) = args.license.as_deref() {
-        let entry = registry::by_spdx(spdx)?;
-        let info = copyright::resolve(existing)?;
+    if args.new {
+        let entry = picker::pick()?;
+        let info = copyright::resolve(None)?;
         return Ok((entry, info));
     }
 

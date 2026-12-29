@@ -19,6 +19,16 @@ pub struct CopyrightInfo {
     pub year: u16,
 }
 
+/// Build copyright info from explicit CLI values (non-interactive mode).
+///
+/// An omitted year defaults to the current calendar year; nothing is prompted.
+pub fn from_flags(holder: &str, year: Option<u16>) -> CopyrightInfo {
+    CopyrightInfo {
+        holder: holder.to_string(),
+        year: year.unwrap_or_else(helpers::current_year),
+    }
+}
+
 /// Resolve the copyright info.
 ///
 /// - `Some(state)`: reuse `state.holder` and `state.year`; no prompt.
@@ -78,6 +88,20 @@ mod tests {
         let info = resolve(Some(&state)).unwrap();
         assert_eq!(info.holder, "wendellmeset");
         assert_eq!(info.year, 2026);
+    }
+
+    #[test]
+    fn from_flags_uses_given_year() {
+        let info = from_flags("wendellmeset", Some(2021));
+        assert_eq!(info.holder, "wendellmeset");
+        assert_eq!(info.year, 2021);
+    }
+
+    #[test]
+    fn from_flags_defaults_year_to_current() {
+        let info = from_flags("wendellmeset", None);
+        assert_eq!(info.holder, "wendellmeset");
+        assert_eq!(info.year, helpers::current_year());
     }
 
     #[test]

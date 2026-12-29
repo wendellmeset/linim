@@ -22,8 +22,16 @@ pub const NO_HEADERS_HELP: &str =
     "Write or update LICENSE only. Do not touch source file headers.";
 
 /// Help for `--license`.
-pub const LICENSE_HELP: &str =
-    "Pick the license by SPDX identifier instead of the interactive picker.";
+pub const LICENSE_HELP: &str = "Pick the license by SPDX identifier instead of the interactive picker. \
+     Requires --author.";
+
+/// Help for `--author`.
+pub const AUTHOR_HELP: &str = "Copyright holder name. Requires --license; the two flags together switch \
+     to non-interactive mode.";
+
+/// Help for `--year`.
+pub const YEAR_HELP: &str = "Copyright year for non-interactive mode (defaults to the current year). \
+     Requires --author.";
 
 /// Help for `--verbose`.
 pub const VERBOSE_HELP: &str =
