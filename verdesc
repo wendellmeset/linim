@@ -1,5 +1,5 @@
-Third release of linim, a fast command-line tool for managing an open source project's license in one command.
+Fourth release of linim, a fast command-line tool for managing an open source project's license in one command.
 
-This update brings various upgrades, firstly, a new `--check` flag for read-only header verification. Additionally, a `--license` flag has been introduced to allow selecting a license non-interactively.
+This update is a small feature update that makes the non-interactive CLI path actually non-interactive (as opposed to before where it just made one prompt non-interactive).
 
-On top of those new features, this update brings various fixes, CRLF line endings are properly preserved now, a UTF-8 BOM is now kept at the start of the file, and comments next to an SPDX header are no longer deleted.
+The two new command arguments are `--author` and `--year` (which defaults to the current year), now linim can actually work without an interactive terminal, purely through CLI commands.
