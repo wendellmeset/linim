@@ -72,9 +72,14 @@ they differ, so repeated runs are effectively free.
 
 Key properties:
 
-- **Fast.** Skips `.git` and everything matched by `.gitignore`; skips files
-  whose extension has no comment syntax; reads only the first 8 KB of each file
-  on the fast path. Correct files are never rewritten.
+- **Fast.** Skips hidden files and directories by default (including `.git`),
+  and everything excluded by `.gitignore`, `.ignore`, `.git/info/exclude`, and
+  your global gitignore. A whitelist rule (`!`) in any of those ignore files
+  overrides the hidden skip: whitelisting a hidden file includes it, and
+  whitelisting a hidden directory includes the directory and its contents
+  (whitelisting only a file inside an otherwise hidden directory does not).
+  Also skips files whose extension has no comment syntax; reads only the first
+  8 KB of each file on the fast path. Correct files are never rewritten.
 - **Safe.** Files with two or more qualifying headers are reported and left
   alone, never modified. Shebangs, encoding cookies, doctypes, and other
   preambles are preserved above the injected header.
