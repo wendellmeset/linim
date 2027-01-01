@@ -194,7 +194,7 @@ mod tests {
         let scopes = Scopes::load(
             dir.path(),
             state("MIT", "root", true),
-            &[sub.clone()],
+            std::slice::from_ref(&sub),
             Mode::Write,
         )
         .unwrap();
@@ -231,7 +231,7 @@ mod tests {
         let err = Scopes::load(
             dir.path(),
             state("MIT", "root", true),
-            &[sub.clone()],
+            std::slice::from_ref(&sub),
             Mode::Write,
         )
         .err()

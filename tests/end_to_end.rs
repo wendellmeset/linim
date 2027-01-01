@@ -8,7 +8,7 @@
 //! fast with `PromptFailed`, which is itself asserted in one test.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use tempfile::tempdir;
@@ -752,4 +752,46 @@ fn root_no_headers_syncs_nested_licenses_without_touching_headers() {
         fs::read_to_string(dir.path().join("sub/.linim")).unwrap(),
         sub_state_before
     );
+}
+
+#[test]
+fn nested_state_inside_whitelisted_hidden_dir_is_respected() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    fs::write(dir.path().join(".gitignore"), "!.config/\n").unwrap();
+    write_nested_state(dir.path(), ".config", "Apache-2.0", "Hidden", 2025, true);
+    fs::write(dir.path().join(".config/a.rs"), "fn a() {}\n").unwrap();
+
+    let out = run(dir.path(), &[]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("Scanned 1, updated 1, skipped 0."), "{}", stdout(&out));
+
+    let rs = fs::read_to_string(dir.path().join(".config/a.rs")).unwrap();
+    assert!(
+        rs.starts_with("// SPDX-FileCopyrightText: 2025 Hidden\n// SPDX-License-Identifier: Apache-2.0\n"),
+        "{rs}"
+    );
+    let license = fs::read_to_string(dir.path().join(".config/LICENSE")).unwrap();
+    assert!(license.contains("Apache License"), "{license}");
+    assert!(license.contains("Copyright 2025 Hidden"), "{license}");
+}
+
+#[test]
+fn trailing_slash_path_matches_nested_scopes() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "Apache-2.0", "Sub", 2025, true);
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+
+    let path = PathBuf::from(format!("{}/", dir.path().display()));
+    let out = run(&path, &[]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("Scanned 2, updated 2, skipped 0."), "{}", stdout(&out));
+
+    let root_rs = fs::read_to_string(dir.path().join("root.rs")).unwrap();
+    assert!(root_rs.contains("SPDX-License-Identifier: MIT"), "{root_rs}");
+    let sub_rs = fs::read_to_string(dir.path().join("sub/s.rs")).unwrap();
+    assert!(sub_rs.contains("SPDX-License-Identifier: Apache-2.0"), "{sub_rs}");
+    assert!(fs::read_to_string(dir.path().join("sub/LICENSE")).unwrap().contains("Apache License"));
 }

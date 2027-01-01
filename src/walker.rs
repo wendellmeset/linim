@@ -49,23 +49,25 @@ pub fn collect_files(root: &Path) -> Result<Vec<PathBuf>> {
 /// Find every nested `.linim` state file under `root`, returning the
 /// directories that hold one. The root's own `.linim` is excluded.
 ///
-/// Uses the same ignore policy as [`collect_files`]. Hidden directories are
-/// still pruned (including `.git`), and hidden files are skipped, except that
-/// `.linim` itself is visible to this walk.
+/// Uses the same ignore policy as [`collect_files`], including hidden rules
+/// and gitignore whitelists. A whitelist override makes only `.linim` files
+/// visible to this walk: directories are still traversed under the normal
+/// ignore/hidden rules, while non-`.linim` files are skipped.
 pub fn collect_state_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     require_dir(root)?;
     let mut builder = base_builder(root);
-    builder.hidden(false).filter_entry(|entry| {
-        if entry.depth() == 0 {
-            return true;
-        }
-        let name = entry.file_name();
-        if name == std::ffi::OsStr::new(".linim") {
-            return true;
-        }
-        // Prune any other dotfile or hidden directory, matching `hidden(true)`.
-        !name.as_encoded_bytes().starts_with(b".")
-    });
+    let overrides = ignore::overrides::OverrideBuilder::new(root)
+        .add("**/.linim")
+        .map_err(|e| LinimError::WalkFailed {
+            path: root.to_path_buf(),
+            source: e,
+        })?
+        .build()
+        .map_err(|e| LinimError::WalkFailed {
+            path: root.to_path_buf(),
+            source: e,
+        })?;
+    builder.overrides(overrides);
 
     let mut dirs = Vec::new();
     for entry in builder.build() {
@@ -266,6 +268,18 @@ mod tests {
         write(dir.path(), "sub/.linim", "spdx = MIT\n");
         let dirs = collect_state_dirs(dir.path()).unwrap();
         assert_eq!(dirs, vec![dir.path().join("sub")]);
+    }
+
+    #[test]
+    fn state_dirs_found_inside_whitelisted_hidden_dir() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), ".gitignore", "!.config/\n");
+        write(dir.path(), ".config/.linim", "spdx = MIT\n");
+        write(dir.path(), ".config/a.rs", "// a\n");
+        let files = collect_files(dir.path()).unwrap();
+        assert_eq!(files, vec![dir.path().join(".config/a.rs")]);
+        let dirs = collect_state_dirs(dir.path()).unwrap();
+        assert_eq!(dirs, vec![dir.path().join(".config")]);
     }
 
 }

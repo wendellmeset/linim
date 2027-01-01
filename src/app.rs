@@ -146,18 +146,17 @@ fn sync_license(dir: &Path, license_text: &str) -> Result<()> {
         Err(e) => return Err(LinimError::io(&license_path, e)),
     };
     if needs_write {
-        fs::write(&license_path, license_text)
-            .map_err(|e| LinimError::io(&license_path, e))?;
+        fs::write(&license_path, license_text).map_err(|e| LinimError::io(&license_path, e))?;
     }
     Ok(())
 }
 
 /// Pair each walked file with the context of the scope that governs it,
 /// dropping files whose scope has headers disabled.
-fn scoped_paths<'a>(
+fn scoped_paths(
     all_paths: Vec<PathBuf>,
-    scopes: &'a Scopes,
-) -> (Vec<PathBuf>, Vec<&'a Context>) {
+    scopes: &Scopes,
+) -> (Vec<PathBuf>, Vec<&Context>) {
     let mut paths = Vec::with_capacity(all_paths.len());
     let mut contexts = Vec::with_capacity(all_paths.len());
     for path in all_paths {
