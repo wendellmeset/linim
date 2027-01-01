@@ -1,5 +1,3 @@
-Fourth release of linim, a fast command-line tool for managing an open source project's license in one command.
+Fifth release of linim, a fast command-line tool for managing an open source project's license in one command.
 
-This update is a small feature update that makes the non-interactive CLI path actually non-interactive (as opposed to before where it just made one prompt non-interactive).
-
-The two new command arguments are `--author` and `--year` (which defaults to the current year), now linim can actually work without an interactive terminal, purely through CLI commands.
+This update adds support for nested `.linim` files. Running linim in a subfolder still works independently, while a parent run now respects each nested `.linim` and applies its license, holder, year, and header policy to that subfolder.
