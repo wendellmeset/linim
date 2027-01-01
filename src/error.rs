@@ -28,8 +28,8 @@ pub enum LinimError {
     /// A root `LICENSE` exists but has no recognizable SPDX identifier.
     LicenseFileInvalid { reason: String },
 
-    /// The `.linim` state file is malformed or unreadable.
-    StateFileInvalid { reason: String },
+    /// A `.linim` state file is malformed, unreadable, or names an unknown license.
+    StateFileInvalid { path: PathBuf, reason: String },
 
     /// `--check` needs an existing `.linim` to know the expected header.
     StateFileMissing,
@@ -109,8 +109,8 @@ impl fmt::Display for LinimError {
             LinimError::LicenseFileInvalid { reason } => {
                 write!(f, "LICENSE is not a recognized license: {reason}")
             }
-            LinimError::StateFileInvalid { reason } => {
-                write!(f, "invalid .linim state file: {reason}")
+            LinimError::StateFileInvalid { path, reason } => {
+                write!(f, "invalid .linim state file {}: {reason}", path.display())
             }
             LinimError::StateFileMissing => {
                 write!(f, "no .linim state file found; run linim once before --check")
@@ -194,6 +194,7 @@ mod tests {
     #[test]
     fn display_state_file_invalid() {
         let err = LinimError::StateFileInvalid {
+            path: ".linim".into(),
             reason: "bad format".into(),
         };
         let msg = err.to_string();

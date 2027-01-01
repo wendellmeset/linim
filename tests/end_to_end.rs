@@ -468,3 +468,288 @@ fn existing_recognized_license_reaches_copyright_prompt() {
         "fn main() {}\n"
     );
 }
+
+fn state_text(spdx: &str, holder: &str, year: u16, headers: bool) -> String {
+    format!(
+        "# linim project state\nspdx = {spdx}\nholder = {holder}\nyear = {year}\nheaders = {}\n",
+        if headers { "true" } else { "false" }
+    )
+}
+
+fn write_nested_state(dir: &Path, rel: &str, spdx: &str, holder: &str, year: u16, headers: bool) {
+    let sub = dir.join(rel);
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join(".linim"), state_text(spdx, holder, year, headers)).unwrap();
+}
+
+#[test]
+fn root_run_respects_nested_linim_scopes() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "Apache-2.0", "Sub", 2025, true);
+    write_nested_state(dir.path(), "sub/deep", "GPL-3.0-only", "Deep", 2024, true);
+    fs::create_dir_all(dir.path().join("sub/deep")).unwrap();
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+    fs::write(dir.path().join("sub/deep/d.rs"), "fn d() {}\n").unwrap();
+
+    let sub_state_before = fs::read_to_string(dir.path().join("sub/.linim")).unwrap();
+    let out = run(dir.path(), &[]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("Scanned 3, updated 3, skipped 0."));
+
+    let root_rs = fs::read_to_string(dir.path().join("root.rs")).unwrap();
+    assert!(
+        root_rs.starts_with(
+            "// SPDX-FileCopyrightText: 2026 wendellmeset\n// SPDX-License-Identifier: MIT\n"
+        ),
+        "{root_rs}"
+    );
+
+    let sub_rs = fs::read_to_string(dir.path().join("sub/s.rs")).unwrap();
+    assert!(
+        sub_rs.starts_with("// SPDX-FileCopyrightText: 2025 Sub\n// SPDX-License-Identifier: Apache-2.0\n"),
+        "{sub_rs}"
+    );
+
+    let deep_rs = fs::read_to_string(dir.path().join("sub/deep/d.rs")).unwrap();
+    assert!(
+        deep_rs.starts_with("// SPDX-FileCopyrightText: 2024 Deep\n// SPDX-License-Identifier: GPL-3.0-only\n"),
+        "{deep_rs}"
+    );
+
+    assert!(fs::read_to_string(dir.path().join("LICENSE")).unwrap().contains("MIT License"));
+    let sub_license = fs::read_to_string(dir.path().join("sub/LICENSE")).unwrap();
+    assert!(sub_license.contains("Apache License"), "{sub_license}");
+    assert!(sub_license.contains("Copyright 2025 Sub"), "{sub_license}");
+    assert!(fs::read_to_string(dir.path().join("sub/deep/LICENSE"))
+        .unwrap()
+        .contains("GNU GENERAL PUBLIC LICENSE"));
+
+    // Nested state files are read-only inputs: the root run must not rewrite them.
+    assert_eq!(
+        fs::read_to_string(dir.path().join("sub/.linim")).unwrap(),
+        sub_state_before
+    );
+
+    let again = run(dir.path(), &[]);
+    assert!(again.status.success(), "stderr: {}", stderr(&again));
+    assert!(stdout(&again).contains("Scanned 3, updated 0, skipped 3."));
+}
+
+#[test]
+fn root_flags_affect_only_root_scope() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "Apache-2.0", "Sub", 2025, true);
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+    let sub_state_before = fs::read_to_string(dir.path().join("sub/.linim")).unwrap();
+
+    let out = run(
+        dir.path(),
+        &[
+            "--license",
+            "GPL-3.0-or-later",
+            "--author",
+            "Root",
+            "--year",
+            "2026",
+        ],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+
+    let root_rs = fs::read_to_string(dir.path().join("root.rs")).unwrap();
+    assert!(
+        root_rs.starts_with(
+            "// SPDX-FileCopyrightText: 2026 Root\n// SPDX-License-Identifier: GPL-3.0-or-later\n"
+        ),
+        "{root_rs}"
+    );
+    let sub_rs = fs::read_to_string(dir.path().join("sub/s.rs")).unwrap();
+    assert!(
+        sub_rs.starts_with("// SPDX-FileCopyrightText: 2025 Sub\n// SPDX-License-Identifier: Apache-2.0\n"),
+        "{sub_rs}"
+    );
+    let sub_license = fs::read_to_string(dir.path().join("sub/LICENSE")).unwrap();
+    assert!(sub_license.contains("Copyright 2025 Sub"), "{sub_license}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("sub/.linim")).unwrap(),
+        sub_state_before
+    );
+}
+
+#[test]
+fn nested_headers_false_leaves_subtree_alone_but_syncs_license() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "vendor", "Apache-2.0", "Vendor", 2025, false);
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+    fs::write(dir.path().join("vendor/v.rs"), "fn v() {}\n").unwrap();
+
+    let out = run(dir.path(), &[]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert!(stdout(&out).contains("Scanned 1, updated 1, skipped 0."), "{}", stdout(&out));
+
+    assert_eq!(
+        fs::read_to_string(dir.path().join("vendor/v.rs")).unwrap(),
+        "fn v() {}\n"
+    );
+    let vendor_license = fs::read_to_string(dir.path().join("vendor/LICENSE")).unwrap();
+    assert!(vendor_license.contains("Apache License"), "{vendor_license}");
+    assert!(vendor_license.contains("Copyright 2025 Vendor"), "{vendor_license}");
+
+    // `--check` also leaves the opted-out subtree alone.
+    let check = run(dir.path(), &["--check"]);
+    assert!(check.status.success(), "stderr: {}", stderr(&check));
+    assert!(stdout(&check).contains("Scanned 1, up to date 1, need update 0."), "{}", stdout(&check));
+}
+
+#[test]
+fn check_from_root_uses_each_scopes_expected_header() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "Apache-2.0", "Sub", 2025, true);
+    fs::write(
+        dir.path().join("root.rs"),
+        "// SPDX-FileCopyrightText: 2026 wendellmeset\n// SPDX-License-Identifier: MIT\n\nfn r() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("sub/s.rs"),
+        "// SPDX-FileCopyrightText: 2025 Sub\n// SPDX-License-Identifier: Apache-2.0\n\nfn s() {}\n",
+    )
+    .unwrap();
+
+    let ok = run(dir.path(), &["--check"]);
+    assert!(ok.status.success(), "stderr: {}\nstdout: {}", stderr(&ok), stdout(&ok));
+    assert!(stdout(&ok).contains("Scanned 2, up to date 2, need update 0."), "{}", stdout(&ok));
+
+    // `--license` overrides the root scope only; the nested scope keeps Apache.
+    let overridden = run(dir.path(), &["--check", "--license", "Apache-2.0"]);
+    assert!(!overridden.status.success());
+    let text = stdout(&overridden);
+    assert!(text.contains("need update 1"), "{text}");
+    assert!(text.contains("  root.rs"), "{text}");
+    assert!(!text.contains("sub/s.rs"), "{text}");
+}
+
+#[test]
+fn subfolder_run_then_root_run_respects_it() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), "ignored.rs\n").unwrap();
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::create_dir_all(dir.path().join("sub")).unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+    fs::write(dir.path().join("sub/ignored.rs"), "fn i() {}\n").unwrap();
+
+    // Running inside the subfolder acts on that folder alone, as before.
+    let sub_out = Command::new(bin())
+        .args(["--license", "MIT", "--author", "Sub", "--year", "2025"])
+        .arg(".")
+        .current_dir(dir.path().join("sub"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(sub_out.status.success(), "stderr: {}", stderr(&sub_out));
+    assert!(dir.path().join("sub/.linim").exists());
+    assert!(dir.path().join("sub/LICENSE").exists());
+    assert!(!dir.path().join(".linim").exists());
+    assert!(!dir.path().join("LICENSE").exists());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("root.rs")).unwrap(),
+        "fn r() {}\n"
+    );
+    let sub_rs = fs::read_to_string(dir.path().join("sub/s.rs")).unwrap();
+    assert!(sub_rs.contains("SPDX-License-Identifier: MIT"), "{sub_rs}");
+
+    // A later root run honours the subfolder's `.linim`.
+    let root_out = run(
+        dir.path(),
+        &[
+            "--license",
+            "Apache-2.0",
+            "--author",
+            "Root",
+            "--year",
+            "2026",
+        ],
+    );
+    assert!(root_out.status.success(), "stderr: {}", stderr(&root_out));
+    let root_rs = fs::read_to_string(dir.path().join("root.rs")).unwrap();
+    assert!(root_rs.contains("SPDX-License-Identifier: Apache-2.0"), "{root_rs}");
+    assert!(root_rs.contains("2026 Root"), "{root_rs}");
+
+    let sub_rs_after = fs::read_to_string(dir.path().join("sub/s.rs")).unwrap();
+    assert!(sub_rs_after.contains("SPDX-License-Identifier: MIT"), "{sub_rs_after}");
+    assert!(sub_rs_after.contains("2025 Sub"), "{sub_rs_after}");
+    assert!(fs::read_to_string(dir.path().join("sub/LICENSE")).unwrap().contains("MIT License"));
+    assert!(fs::read_to_string(dir.path().join("LICENSE")).unwrap().contains("Apache License"));
+    // Gitignored files stay untouched.
+    assert_eq!(
+        fs::read_to_string(dir.path().join("sub/ignored.rs")).unwrap(),
+        "fn i() {}\n"
+    );
+
+    let check = run(dir.path(), &["--check"]);
+    assert!(check.status.success(), "stderr: {}\nstdout: {}", stderr(&check), stdout(&check));
+}
+
+#[test]
+fn invalid_nested_state_fails_before_any_writes() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    fs::create_dir_all(dir.path().join("sub")).unwrap();
+    fs::write(dir.path().join("sub/.linim"), "spdx = MIT\nnot a key value line\n").unwrap();
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+
+    let out = run(dir.path(), &[]);
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(err.contains("sub/.linim"), "stderr: {err}");
+    assert!(err.contains("expected `key = value`"), "stderr: {err}");
+    assert_eq!(fs::read_to_string(dir.path().join("root.rs")).unwrap(), "fn r() {}\n");
+    assert_eq!(fs::read_to_string(dir.path().join("sub/s.rs")).unwrap(), "fn s() {}\n");
+    assert!(!dir.path().join("LICENSE").exists());
+    assert!(!dir.path().join("sub/LICENSE").exists());
+}
+
+#[test]
+fn nested_unknown_license_names_the_state_file() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "NOPE", "Sub", 2025, true);
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+
+    let out = run(dir.path(), &[]);
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(err.contains("sub/.linim"), "stderr: {err}");
+    assert!(err.contains("unknown license: NOPE"), "stderr: {err}");
+    assert_eq!(fs::read_to_string(dir.path().join("main.rs")).unwrap(), "fn main() {}\n");
+    assert!(!dir.path().join("LICENSE").exists());
+}
+
+#[test]
+fn root_no_headers_syncs_nested_licenses_without_touching_headers() {
+    let dir = tempdir().unwrap();
+    write_state(dir.path());
+    write_nested_state(dir.path(), "sub", "Apache-2.0", "Sub", 2025, true);
+    fs::write(dir.path().join("root.rs"), "fn r() {}\n").unwrap();
+    fs::write(dir.path().join("sub/s.rs"), "fn s() {}\n").unwrap();
+    let sub_state_before = fs::read_to_string(dir.path().join("sub/.linim")).unwrap();
+
+    let out = run(dir.path(), &["--no-headers"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(fs::read_to_string(dir.path().join("root.rs")).unwrap(), "fn r() {}\n");
+    assert_eq!(fs::read_to_string(dir.path().join("sub/s.rs")).unwrap(), "fn s() {}\n");
+    assert!(dir.path().join("LICENSE").exists());
+    let sub_license = fs::read_to_string(dir.path().join("sub/LICENSE")).unwrap();
+    assert!(sub_license.contains("Apache License"), "{sub_license}");
+    assert!(sub_license.contains("Copyright 2025 Sub"), "{sub_license}");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("sub/.linim")).unwrap(),
+        sub_state_before
+    );
+}

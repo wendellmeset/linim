@@ -5,7 +5,8 @@ Manage a project's open-source license in one command.
 linim writes the root `LICENSE` file with the verbatim license text, records
 the project's licensing decisions in a small committed `.linim` file, and
 injects or updates SPDX-copyright headers at the top of every source file that
-supports comments.
+supports comments. Subfolders with their own `.linim` keep their own license
+and headers, and a run from a parent directory respects them.
 
 [![GitHub Downloads](https://img.shields.io/github/downloads/wendellmeset/linim/total?style=for-the-badge&logo=github&logoColor=white&label=TOTAL+DOWNLOADS&color=333333)](https://github.com/wendellmeset/linim/releases)
 [![GitHub License](https://img.shields.io/github/license/wendellmeset/linim?style=for-the-badge&logo=github&logoColor=white&color=333333)](https://github.com/wendellmeset/linim/blob/main/LICENSE)
@@ -84,12 +85,14 @@ Key properties:
 
 ## Check mode
 
-`linim --check` is a read-only CI check. It reads `.linim` for the expected
-license, holder, and year, walks the same files as a normal run, and reports
-every file whose header is missing, wrong, or ambiguous. It never writes
-`LICENSE`, `.linim`, or any source file, and exits non-zero on any drift.
-`--license <SPDX>` can override the expected identifier for the check only;
-`--author` and `--year` are rejected with `--check`.
+`linim --check` is a read-only CI check. It reads `.linim` (and any nested
+`.linim` under the path) for the expected license, holder, and year, walks the
+same files as a normal run, and reports every file whose header is missing,
+wrong, or ambiguous. It never writes `LICENSE`, `.linim`, or any source file,
+and exits non-zero on any drift. Files governed by a nested `.linim` with
+`headers = false` are left out of the check. `--license <SPDX>` can override
+the expected identifier for the root scope only; `--author` and `--year` are
+rejected with `--check`.
 
 A `.linim` file is required; run linim once to create it.
 
@@ -108,6 +111,28 @@ headers = true
 It stores only the project's licensing decisions. The truth is always derived
 from the files themselves on each run, so broken or missing headers are caught
 automatically and updates apply when the license, holder, or year changes.
+
+## Subfolders with their own `.linim`
+
+Running linim inside a subfolder works exactly as running it at a repo root:
+the folder gets its own `.linim` and `LICENSE`, and only its subtree is
+processed. Nothing is anchored to the git root.
+
+When linim later runs in a parent directory, it respects every nested
+`.linim`. Each `.linim` governs its own directory and everything below it, and
+the nearest `.linim` wins. For each such subtree the parent run:
+
+- writes or updates that folder's `LICENSE` from its `.linim`, just as a run
+  inside that folder would;
+- uses its `spdx`, `holder`, and `year` for every file header in the subtree;
+- leaves the subtree's headers untouched when its `.linim` has
+  `headers = false` (the folder's `LICENSE` is still synced);
+- never rewrites the nested `.linim` itself.
+
+Root flags (`--license`, `--author`, `--year`, `--new`) apply to the root
+scope only. `--no-headers` suppresses header changes everywhere while still
+syncing each scope's `LICENSE`. A malformed nested `.linim`, or one naming an
+unknown SPDX identifier, fails the run before anything is written.
 
 ## Development
 

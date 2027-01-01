@@ -69,6 +69,7 @@ pub fn read(root: &Path) -> Result<Option<State>> {
         }
         let Some(eq) = line.find('=') else {
             return Err(LinimError::StateFileInvalid {
+                path: path.clone(),
                 reason: format!("line {lineno}: expected `key = value`: {raw:?}"),
             });
         };
@@ -80,6 +81,7 @@ pub fn read(root: &Path) -> Result<Option<State>> {
             "year" => {
                 year = Some(helpers::parse_year(value).ok_or_else(|| {
                     LinimError::StateFileInvalid {
+                        path: path.clone(),
                         reason: format!("invalid year value: '{value}'"),
                     }
                 })?);
@@ -90,6 +92,7 @@ pub fn read(root: &Path) -> Result<Option<State>> {
                     "false" => false,
                     _ => {
                         return Err(LinimError::StateFileInvalid {
+                            path: path.clone(),
                             reason: format!("invalid headers value: '{value}'"),
                         })
                     }
@@ -100,10 +103,10 @@ pub fn read(root: &Path) -> Result<Option<State>> {
         }
     }
 
-    let spdx = required(spdx, "spdx")?;
-    let holder = required(holder, "holder")?;
-    let year = required(year, "year")?;
-    let headers = required(headers, "headers")?;
+    let spdx = required(spdx, "spdx", &path)?;
+    let holder = required(holder, "holder", &path)?;
+    let year = required(year, "year", &path)?;
+    let headers = required(headers, "headers", &path)?;
 
     Ok(Some(State {
         spdx,
@@ -113,8 +116,9 @@ pub fn read(root: &Path) -> Result<Option<State>> {
     }))
 }
 
-fn required<T>(value: Option<T>, key: &str) -> Result<T> {
+fn required<T>(value: Option<T>, key: &str, path: &Path) -> Result<T> {
     value.ok_or_else(|| LinimError::StateFileInvalid {
+        path: path.to_path_buf(),
         reason: format!("missing required key: {key}"),
     })
 }

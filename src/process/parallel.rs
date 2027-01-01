@@ -21,6 +21,19 @@ pub fn process_all(paths: &[PathBuf], ctx: &Context) -> Vec<Result<FileOutcome>>
     paths.par_iter().map(|p| process_file(p, ctx)).collect()
 }
 
+/// Process every path with its own context, preserving input order.
+///
+/// `contexts[i]` governs `paths[i]`; used when nested `.linim` scopes give
+/// different expected headers to different files in the same run.
+pub fn process_all_with(paths: &[PathBuf], contexts: &[&Context]) -> Vec<Result<FileOutcome>> {
+    debug_assert_eq!(paths.len(), contexts.len());
+    paths
+        .par_iter()
+        .zip(contexts.par_iter())
+        .map(|(p, ctx)| process_file(p, ctx))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

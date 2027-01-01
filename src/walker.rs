@@ -22,36 +22,8 @@ pub mod filter;
 /// errors (e.g. a permission-denied subdirectory) are swallowed so one bad file
 /// doesn't abort the whole run.
 pub fn collect_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // Hard failure: the root must exist and be a directory.
-    match std::fs::metadata(root) {
-        Ok(meta) if meta.is_dir() => {}
-        Ok(_) => {
-            return Err(LinimError::WalkFailed {
-                path: root.to_path_buf(),
-                source: ignore::Error::from(std::io::Error::new(
-                    std::io::ErrorKind::NotADirectory,
-                    "root is not a directory",
-                )),
-            });
-        }
-        Err(e) => {
-            return Err(LinimError::WalkFailed {
-                path: root.to_path_buf(),
-                source: ignore::Error::from(e),
-            });
-        }
-    }
-
-    let mut builder = WalkBuilder::new(root);
-    builder
-        .hidden(true) // skip dotfiles, matching git's default
-        .git_ignore(true) // respect .gitignore
-        .git_global(true) // respect the user's global gitignore
-        .git_exclude(true) // respect .git/info/exclude
-        .ignore(true) // also read .ignore files
-        .parents(true) // respect .gitignore in parent directories
-        .require_git(false) // apply gitignore rules even outside a git repo
-        .follow_links(false); // never follow symlinks
+    require_dir(root)?;
+    let builder = base_builder(root);
 
     let mut paths = Vec::new();
     for entry in builder.build() {
@@ -72,6 +44,82 @@ pub fn collect_files(root: &Path) -> Result<Vec<PathBuf>> {
     // Byte-stable, locale-independent ordering for deterministic output.
     paths.sort();
     Ok(paths)
+}
+
+/// Find every nested `.linim` state file under `root`, returning the
+/// directories that hold one. The root's own `.linim` is excluded.
+///
+/// Uses the same ignore policy as [`collect_files`]. Hidden directories are
+/// still pruned (including `.git`), and hidden files are skipped, except that
+/// `.linim` itself is visible to this walk.
+pub fn collect_state_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    require_dir(root)?;
+    let mut builder = base_builder(root);
+    builder.hidden(false).filter_entry(|entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        let name = entry.file_name();
+        if name == std::ffi::OsStr::new(".linim") {
+            return true;
+        }
+        // Prune any other dotfile or hidden directory, matching `hidden(true)`.
+        !name.as_encoded_bytes().starts_with(b".")
+    });
+
+    let mut dirs = Vec::new();
+    for entry in builder.build() {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let Some(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() || entry.file_name() != std::ffi::OsStr::new(".linim") {
+            continue;
+        }
+        let Some(parent) = entry.path().parent() else {
+            continue;
+        };
+        if parent != root {
+            dirs.push(parent.to_path_buf());
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// The shared traversal policy: ignore rules on, symlinks off.
+fn base_builder(root: &Path) -> WalkBuilder {
+    let mut builder = WalkBuilder::new(root);
+    builder
+        .hidden(true) // skip dotfiles, matching git's default
+        .git_ignore(true) // respect .gitignore
+        .git_global(true) // respect the user's global gitignore
+        .git_exclude(true) // respect .git/info/exclude
+        .ignore(true) // also read .ignore files
+        .parents(true) // respect .gitignore in parent directories
+        .require_git(false) // apply gitignore rules even outside a git repo
+        .follow_links(false); // never follow symlinks
+    builder
+}
+
+/// Fail fast when the root is missing or is not a directory.
+fn require_dir(root: &Path) -> Result<()> {
+    match std::fs::metadata(root) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(LinimError::WalkFailed {
+            path: root.to_path_buf(),
+            source: ignore::Error::from(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                "root is not a directory",
+            )),
+        }),
+        Err(e) => Err(LinimError::WalkFailed {
+            path: root.to_path_buf(),
+            source: ignore::Error::from(e),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -184,4 +232,40 @@ mod tests {
         fs::write(&file, "// x\n").unwrap();
         assert!(collect_files(&file).is_err());
     }
+
+    #[test]
+    fn state_dirs_finds_nested_only() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), ".linim", "spdx = MIT\n");
+        write(dir.path(), "sub/.linim", "spdx = MIT\n");
+        write(dir.path(), "sub/deep/.linim", "spdx = MIT\n");
+        write(dir.path(), "sub/a.rs", "// a\n");
+        let dirs = collect_state_dirs(dir.path()).unwrap();
+        assert_eq!(
+            dirs,
+            vec![
+                dir.path().join("sub"),
+                dir.path().join("sub/deep"),
+            ]
+        );
+    }
+
+    #[test]
+    fn state_dirs_empty_when_only_root_state() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), ".linim", "spdx = MIT\n");
+        assert!(collect_state_dirs(dir.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn state_dirs_respects_gitignore_and_hidden_dirs() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), ".gitignore", "vendor/\n");
+        write(dir.path(), "vendor/.linim", "spdx = MIT\n");
+        write(dir.path(), ".hidden/.linim", "spdx = MIT\n");
+        write(dir.path(), "sub/.linim", "spdx = MIT\n");
+        let dirs = collect_state_dirs(dir.path()).unwrap();
+        assert_eq!(dirs, vec![dir.path().join("sub")]);
+    }
+
 }
